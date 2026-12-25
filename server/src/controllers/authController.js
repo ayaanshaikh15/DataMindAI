@@ -25,7 +25,7 @@ function publicUser(user) {
 }
 
 function isDuplicateKeyError(error) {
-  return error?.code === 11000;
+  return error?.code === "P2002";
 }
 
 export async function register(req, res, next) {
@@ -58,19 +58,24 @@ export async function register(req, res, next) {
   }
 
   try {
-    const existingUser = await User.findOne({
-      $or: [{ username: normalizedUsername }, { localEmail: normalizedEmail }]
-    }).select("_id");
+    const existingUser = await User.findFirst({
+      where: {
+        OR: [{ username: normalizedUsername }, { localEmail: normalizedEmail }]
+      },
+      select: { id: true }
+    });
     if (existingUser) {
       return res.status(409).json({ message: "Username or email is already in use" });
     }
 
     const user = await User.create({
-      username: normalizedUsername,
-      name: normalizedUsername,
-      email: normalizedEmail,
-      localEmail: normalizedEmail,
-      passwordHash: await bcrypt.hash(password, 12)
+      data: {
+        username: normalizedUsername,
+        name: normalizedUsername,
+        email: normalizedEmail,
+        localEmail: normalizedEmail,
+        passwordHash: await bcrypt.hash(password, 12)
+      }
     });
 
     setAuthCookie(res, user);
@@ -94,12 +99,23 @@ export async function login(req, res, next) {
 
   try {
     const normalizedIdentifier = identifier.trim().toLowerCase();
-    const user = await User.findOne({
-      $or: [
-        { username: normalizedIdentifier },
-        { localEmail: normalizedIdentifier }
-      ]
-    }).select("+passwordHash");
+    const user = await User.findFirst({
+      where: {
+        OR: [
+          { username: normalizedIdentifier },
+          { localEmail: normalizedIdentifier }
+        ]
+      },
+      select: {
+        id: true,
+        username: true,
+        name: true,
+        email: true,
+        picture: true,
+        tokenVersion: true,
+        passwordHash: true
+      }
+    });
 
     if (!user || !user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) {
       return res.status(401).json({ message: "Invalid username/email or password" });
@@ -122,13 +138,19 @@ export async function requestPasswordReset(req, res, next) {
   }
 
   try {
-    const user = await User.findOne({ localEmail: email.trim().toLowerCase() })
-      .select("+localEmail");
+    const user = await User.findUnique({
+      where: { localEmail: email.trim().toLowerCase() },
+      select: { id: true, localEmail: true }
+    });
     if (user) {
       const token = randomBytes(32).toString("hex");
-      user.passwordResetTokenHash = hashResetToken(token);
-      user.passwordResetExpiresAt = new Date(Date.now() + passwordResetTokenLifetimeMs);
-      await user.save();
+      await User.update({
+        where: { id: user.id },
+        data: {
+          passwordResetTokenHash: hashResetToken(token),
+          passwordResetExpiresAt: new Date(Date.now() + passwordResetTokenLifetimeMs)
+        }
+      });
 
       const clientUrl = (process.env.CLIENT_URL || "http://localhost:5173").replace(/\/$/, "");
       const resetUrl = new URL("/", clientUrl);
@@ -136,9 +158,10 @@ export async function requestPasswordReset(req, res, next) {
       try {
         await sendPasswordResetEmail(user.localEmail, resetUrl.toString());
       } catch (error) {
-        user.passwordResetTokenHash = undefined;
-        user.passwordResetExpiresAt = undefined;
-        await user.save();
+        await User.update({
+          where: { id: user.id },
+          data: { passwordResetTokenHash: null, passwordResetExpiresAt: null }
+        });
         throw error;
       }
     }
@@ -166,22 +189,19 @@ export async function resetPassword(req, res, next) {
   }
 
   try {
-    const updatedUser = await User.findOneAndUpdate(
-      {
+    const result = await User.updateMany({
+      where: {
         passwordResetTokenHash: hashResetToken(token),
-        passwordResetExpiresAt: { $gt: new Date() }
+        passwordResetExpiresAt: { gt: new Date() }
       },
-      {
-        $set: { passwordHash: await bcrypt.hash(password, 12) },
-        $unset: {
-          passwordResetTokenHash: 1,
-          passwordResetExpiresAt: 1
-        },
-        $inc: { tokenVersion: 1 }
-      },
-      { returnDocument: "after", runValidators: true }
-    );
-    if (!updatedUser) {
+      data: {
+        passwordHash: await bcrypt.hash(password, 12),
+        passwordResetTokenHash: null,
+        passwordResetExpiresAt: null,
+        tokenVersion: { increment: 1 }
+      }
+    });
+    if (result.count === 0) {
       return res.status(400).json({ message: "This password reset link is invalid or has expired" });
     }
 

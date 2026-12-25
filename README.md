@@ -1,12 +1,12 @@
-# DataMindAI MERN starter
+# DataMindAI starter
 
-A JavaScript starter with a React/Vite frontend and an Express API backed by MongoDB. The example Notes feature demonstrates listing, creating, and deleting MongoDB documents.
+A JavaScript starter with a React/Vite frontend and an Express API backed by Neon PostgreSQL through Prisma. The example Notes feature demonstrates listing, creating, and deleting notes.
 
 ## Requirements
 
 - Node.js 20.19 or newer
 - npm
-- MongoDB running locally, or a MongoDB connection string
+- A Neon PostgreSQL database connection string
 
 ## Setup
 
@@ -23,11 +23,18 @@ A JavaScript starter with a React/Vite frontend and an Express API backed by Mon
    npm --prefix client install
    ```
 
-3. Copy `server/.env.example` to `server/.env`. Configure `MONGODB_URI` and `JWT_SECRET`. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` if you want to enable Google sign-in; local username/password auth works without them. Configure the `SMTP_*` settings to enable password reset emails.
+3. Copy `server/.env.example` to `server/.env`. Configure `DATABASE_URL` with the Neon connection string and set `JWT_SECRET`. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` if you want to enable Google sign-in; local username/password auth works without them. Configure the `SMTP_*` settings to enable password reset emails.
 
-4. In Google Cloud Console, create an OAuth 2.0 Web application client. Add `http://localhost:5173` as an authorized JavaScript origin and `http://localhost:5000/api/auth/google/callback` as an authorized redirect URI. Keep the client secret and signing secrets in `server/.env`; never commit them.
+4. Generate the Prisma client and apply the PostgreSQL schema:
 
-5. Start both apps:
+   ```sh
+   npm --prefix server run db:generate
+   npm --prefix server run db:migrate
+   ```
+
+5. In Google Cloud Console, create an OAuth 2.0 Web application client. Add `http://localhost:5173` as an authorized JavaScript origin and `http://localhost:5000/api/auth/google/callback` as an authorized redirect URI. Keep the client secret and signing secrets in `server/.env`; never commit them.
+
+6. Start both apps:
 
    ```sh
    npm run dev
@@ -45,7 +52,9 @@ The frontend runs at <http://localhost:5173> and the API at <http://localhost:50
 - `GET /api/auth/me` returns the signed-in user.
 - `POST /api/auth/logout` clears the JWT cookie.
 
-When Google sign-in is enabled, OAuth state is stored in MongoDB-backed short-lived sessions. Generate random values of at least 32 characters for `JWT_SECRET` and `SESSION_SECRET`. The notes API intentionally remains public; sign-in does not restrict note access. In production, use HTTPS, keep the frontend and API on the same site for the `SameSite=Lax` cookies, and configure the frontend/API origins and Google callback URL to match your deployment.
+When Google sign-in is enabled, OAuth state is stored in short-lived PostgreSQL sessions. Generate random values of at least 32 characters for `JWT_SECRET` and `SESSION_SECRET`. The notes API intentionally remains public; sign-in does not restrict note access. In production, use HTTPS, keep the frontend and API on the same site for the `SameSite=Lax` cookies, and configure the frontend/API origins and Google callback URL to match your deployment.
+
+The Prisma migration creates the PostgreSQL schema; existing MongoDB data is not copied automatically.
 
 Local passwords are hashed with bcrypt; passwords must be at least 12 characters and no more than 72 UTF-8 bytes. Local and Google accounts are not automatically linked by matching email.
 

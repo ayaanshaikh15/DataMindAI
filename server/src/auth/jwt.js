@@ -46,7 +46,10 @@ export async function requireAuth(req, res, next) {
   }
 
   try {
-    const user = await User.findById(payload.sub).select("_id name email picture +tokenVersion");
+    const user = await User.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, username: true, name: true, email: true, picture: true, tokenVersion: true }
+    });
     if (!user) {
       clearAuthCookie(res);
       return res.status(401).json({ message: "User no longer exists" });

@@ -203,7 +203,7 @@ export default function App() {
           </div>
         </div>
         <h1>Your ideas, in one place.</h1>
-        <p className="intro">A clean starting point powered by MongoDB, Express, React, and Node.js.</p>
+        <p className="intro">A clean starting point powered by Neon PostgreSQL, Prisma, Express, React, and Node.js.</p>
       </header>
 
       {authError && <p className="message error auth-error" role="alert">{authError}</p>}
@@ -394,7 +394,7 @@ export default function App() {
           )}
         </div>
       </section>
-      <footer>Built with React + Vite and Express + MongoDB</footer>
+      <footer>Built with React + Vite and Express + Prisma + PostgreSQL</footer>
     </main>
   );
 }

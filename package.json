@@ -2,7 +2,7 @@
   "name": "datamindai",
   "version": "1.0.0",
   "private": true,
-  "description": "MERN starter with a React client and Express/MongoDB API",
+  "description": "Starter with a React client and Express API backed by Neon PostgreSQL",
   "license": "ISC",
   "author": "",
   "scripts": {

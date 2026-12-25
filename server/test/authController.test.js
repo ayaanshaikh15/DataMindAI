@@ -39,18 +39,18 @@ function createResponse() {
 }
 
 test("register creates a bcrypt hash and returns an authentication cookie", async (t) => {
-  const originalFindOne = User.findOne;
+  const originalFindFirst = User.findFirst;
   const originalCreate = User.create;
   let createdUser;
   t.after(() => {
-    User.findOne = originalFindOne;
+    User.findFirst = originalFindFirst;
     User.create = originalCreate;
   });
 
-  User.findOne = () => ({ select: async () => null });
-  User.create = async (user) => {
-    createdUser = user;
-    return { ...user, id: "local-user-id" };
+  User.findFirst = async () => null;
+  User.create = async (input) => {
+    createdUser = input.data;
+    return { ...input.data, id: "local-user-id" };
   };
   const response = createResponse();
 
@@ -81,9 +81,9 @@ test("register creates a bcrypt hash and returns an authentication cookie", asyn
 });
 
 test("login normalizes identifiers, rejects wrong passwords, and authenticates a valid password", async (t) => {
-  const originalFindOne = User.findOne;
+  const originalFindFirst = User.findFirst;
   t.after(() => {
-    User.findOne = originalFindOne;
+    User.findFirst = originalFindFirst;
   });
 
   const user = {
@@ -94,9 +94,9 @@ test("login normalizes identifiers, rejects wrong passwords, and authenticates a
     passwordHash: await bcrypt.hash("correct-password", 4)
   };
   let query;
-  User.findOne = (filter) => {
+  User.findFirst = async (filter) => {
     query = filter;
-    return { select: async () => user };
+    return user;
   };
   const response = createResponse();
 
@@ -108,7 +108,7 @@ test("login normalizes identifiers, rejects wrong passwords, and authenticates a
     }
   );
 
-  assert.deepEqual(query.$or, [
+  assert.deepEqual(query.where.OR, [
     { username: "starter@example.com" },
     { localEmail: "starter@example.com" }
   ]);
@@ -124,7 +124,7 @@ test("login normalizes identifiers, rejects wrong passwords, and authenticates a
     }
   );
 
-  assert.deepEqual(query.$or, [
+  assert.deepEqual(query.where.OR, [
     { username: "starter_user" },
     { localEmail: "starter_user" }
   ]);
@@ -133,12 +133,12 @@ test("login normalizes identifiers, rejects wrong passwords, and authenticates a
   assert.ok(successfulResponse.cookies.auth_token);
 });
 
-test("register rejects malformed usernames before querying MongoDB", async (t) => {
-  const originalFindOne = User.findOne;
+test("register rejects malformed usernames before querying the database", async (t) => {
+  const originalFindFirst = User.findFirst;
   t.after(() => {
-    User.findOne = originalFindOne;
+    User.findFirst = originalFindFirst;
   });
-  User.findOne = () => {
+  User.findFirst = () => {
     throw new Error("Database should not be queried for invalid input");
   };
   const response = createResponse();
@@ -155,7 +155,8 @@ test("register rejects malformed usernames before querying MongoDB", async (t) =
 });
 
 test("password reset requests return the same response for unknown local accounts", async (t) => {
-  const originalFindOne = User.findOne;
+  const originalFindUnique = User.findUnique;
+  const originalUpdate = User.update;
   const smtpEnvironment = [
     "SMTP_HOST",
     "SMTP_PORT",
@@ -167,7 +168,8 @@ test("password reset requests return the same response for unknown local account
     smtpEnvironment.map((name) => [name, process.env[name]])
   );
   t.after(() => {
-    User.findOne = originalFindOne;
+    User.findUnique = originalFindUnique;
+    User.update = originalUpdate;
     for (const name of smtpEnvironment) {
       if (originalEnvironment[name] === undefined) delete process.env[name];
       else process.env[name] = originalEnvironment[name];
@@ -175,9 +177,9 @@ test("password reset requests return the same response for unknown local account
   });
   for (const name of smtpEnvironment) process.env[name] = `test-${name}`;
   let filter;
-  User.findOne = (query) => {
-    filter = query;
-    return { select: async () => null };
+  User.findUnique = async (query) => {
+    filter = query.where;
+    return null;
   };
   const response = createResponse();
 
@@ -191,18 +193,17 @@ test("password reset requests return the same response for unknown local account
 });
 
 test("password reset consumes a valid token, changes the hash, and revokes existing sessions", async (t) => {
-  const originalFindOneAndUpdate = User.findOneAndUpdate;
+  const originalUpdateMany = User.updateMany;
   t.after(() => {
-    User.findOneAndUpdate = originalFindOneAndUpdate;
+    User.updateMany = originalUpdateMany;
   });
   const token = "a".repeat(64);
   let filter;
   let update;
-  User.findOneAndUpdate = async (query, changes, options) => {
-    filter = query;
-    update = changes;
-    assert.equal(options.returnDocument, "after");
-    return { id: "local-user-id" };
+  User.updateMany = async (query) => {
+    filter = query.where;
+    update = query.data;
+    return { count: 1 };
   };
   const response = createResponse();
 
@@ -218,26 +219,21 @@ test("password reset consumes a valid token, changes the hash, and revokes exist
     filter.passwordResetTokenHash,
     createHash("sha256").update(token).digest("hex")
   );
-  assert.ok(filter.passwordResetExpiresAt.$gt instanceof Date);
-  assert.equal(
-    await bcrypt.compare("a-new-long-password", update.$set.passwordHash),
-    true
-  );
-  assert.deepEqual(update.$unset, {
-    passwordResetTokenHash: 1,
-    passwordResetExpiresAt: 1
-  });
-  assert.deepEqual(update.$inc, { tokenVersion: 1 });
+  assert.ok(filter.passwordResetExpiresAt.gt instanceof Date);
+  assert.equal(await bcrypt.compare("a-new-long-password", update.passwordHash), true);
+  assert.equal(update.passwordResetTokenHash, null);
+  assert.equal(update.passwordResetExpiresAt, null);
+  assert.deepEqual(update.tokenVersion, { increment: 1 });
   assert.equal(response.clearedCookie.name, "auth_token");
   assert.equal(response.statusCode, 200);
 });
 
 test("password reset rejects expired or already-used tokens", async (t) => {
-  const originalFindOneAndUpdate = User.findOneAndUpdate;
+  const originalUpdateMany = User.updateMany;
   t.after(() => {
-    User.findOneAndUpdate = originalFindOneAndUpdate;
+    User.updateMany = originalUpdateMany;
   });
-  User.findOneAndUpdate = async () => null;
+  User.updateMany = async () => ({ count: 0 });
   const response = createResponse();
 
   await resetPassword(
@@ -253,12 +249,13 @@ test("password reset rejects expired or already-used tokens", async (t) => {
 });
 
 test("password reset revokes previously issued authentication tokens", async (t) => {
-  const originalFindById = User.findById;
+  const originalFindUnique = User.findUnique;
   t.after(() => {
-    User.findById = originalFindById;
+    User.findUnique = originalFindUnique;
   });
-  User.findById = () => ({
-    select: async () => ({ id: "local-user-id", tokenVersion: 1 })
+  User.findUnique = async () => ({
+    id: "local-user-id",
+    tokenVersion: 1
   });
   const response = createResponse();
   const token = jwt.sign(

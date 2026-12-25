@@ -1,0 +1,40 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                     String   @id @default(cuid())
+  googleId               String?  @unique
+  username               String?  @unique
+  name                   String
+  email                  String   @default("")
+  localEmail             String?  @unique
+  passwordHash           String?
+  passwordResetTokenHash String?
+  passwordResetExpiresAt DateTime?
+  tokenVersion           Int      @default(0)
+  picture                String   @default("")
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model Note {
+  id        String   @id @default(cuid())
+  title     String
+  body      String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OAuthSession {
+  sid     String   @id
+  data    Json
+  expires DateTime
+
+  @@index([expires])
+}

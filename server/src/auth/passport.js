@@ -19,17 +19,20 @@ export function configurePassport() {
       },
       async (_accessToken, _refreshToken, profile, done) => {
         try {
-          const user = await User.findOneAndUpdate(
-            { googleId: profile.id },
-            {
-              $set: {
-                name: profile.displayName || "Google user",
-                email: profile.emails?.[0]?.value || "",
-                picture: profile.photos?.[0]?.value || ""
-              }
+          const user = await User.upsert({
+            where: { googleId: profile.id },
+            create: {
+              googleId: profile.id,
+              name: profile.displayName || "Google user",
+              email: profile.emails?.[0]?.value || "",
+              picture: profile.photos?.[0]?.value || ""
             },
-            { returnDocument: "after", upsert: true, runValidators: true }
-          );
+            update: {
+              name: profile.displayName || "Google user",
+              email: profile.emails?.[0]?.value || "",
+              picture: profile.photos?.[0]?.value || ""
+            }
+          });
           done(null, user);
         } catch (error) {
           done(error);
